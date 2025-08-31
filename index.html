@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trend Following Dashboard v12 (Online)</title>
+    <!-- ใช้ Tailwind CSS เพื่อความสวยงาม -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Library สำหรับสร้างกราฟ -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Custom Font */
+        @import url('https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #f0f2f5;
+        }
+        .tab-active {
+            border-bottom-color: #4f46e5;
+            color: #4f46e5;
+            font-weight: 600;
+        }
+        table { table-layout: fixed; }
+        .modal { transition: opacity 0.25s ease; }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8 max-w-screen-2xl">
+
+        <!-- Header -->
+        <header class="mb-6">
+            <h1 class="text-4xl font-bold text-gray-800">Trend Following Dashboard</h1>
+            <p class="text-gray-500 mt-1">Online Version: ข้อมูลของคุณจะถูกบันทึกและเข้าถึงได้จากทุกที่</p>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <nav class="flex border-b border-gray-300 mb-8 overflow-x-auto">
+            <button id="tab-dashboard" class="py-4 px-6 border-b-2 border-transparent tab-active flex-shrink-0">ภาพรวม (Dashboard)</button>
+            <button id="tab-tradelog" class="py-4 px-6 border-b-2 border-transparent flex-shrink-0">บันทึกการเทรด</button>
+            <button id="tab-capital" class="py-4 px-6 border-b-2 border-transparent flex-shrink-0">การจัดการทุน</button>
+            <button id="tab-note" class="py-4 px-6 border-b-2 border-transparent flex-shrink-0">Note สำหรับเทรด</button>
+        </nav>
+
+        <!-- Page Content -->
+        <main>
+            <!-- Dashboard Page -->
+            <div id="page-dashboard">
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-md md:col-span-2 lg:col-span-1">
+                        <h3 class="text-gray-500 font-medium">มูลค่าพอร์ตทั้งหมด</h3>
+                        <p id="total-portfolio-value" class="text-4xl lg:text-5xl font-bold mt-2">Loading...</p>
+                        <p class="text-gray-400 text-sm">Initial Capital + Realized P&L</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-gray-500 font-medium">กำไร/ขาดทุนที่เกิดขึ้นจริง</h3>
+                        <p id="realized-pnl" class="text-4xl font-bold mt-2">Loading...</p>
+                        <p class="text-gray-400 text-sm">Realized P&L (Closed)</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-gray-500 font-medium">Open Positions</h3>
+                        <p id="open-positions-count" class="text-4xl font-bold mt-2">0</p>
+                        <p class="text-gray-400 text-sm">จำนวนรายการที่ยังไม่ปิด</p>
+                    </div>
+                </div>
+                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-gray-500 font-medium">อัตราการชนะ (Win Rate)</h3>
+                        <p id="win-rate" class="text-4xl font-bold mt-2 text-blue-600">0%</p>
+                        <p id="win-loss-count" class="text-gray-400 text-sm">(0 ชนะ / 0 แพ้)</p>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h3 class="text-gray-500 font-medium">Profit Factor</h3>
+                        <p id="profit-factor" class="text-4xl font-bold mt-2 text-purple-600">0.00</p>
+                        <p class="text-gray-400 text-sm">(คำนวณจาก Closed Trades)</p>
+                    </div>
+                </div>
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                     <h2 class="text-2xl font-semibold mb-4">Portfolio Equity Curve (Based on Closed Trades)</h2>
+                     <canvas id="equityCurveChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Trade Log Page -->
+            <div id="page-tradelog" class="hidden">
+                <div class="bg-white p-6 rounded-xl shadow-md mb-8">
+                    <h2 class="text-2xl font-semibold mb-4 border-b pb-3">เปิด Position ใหม่ (Open Trade)</h2>
+                    <form id="add-trade-form" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
+                        <div><label for="asset" class="block text-sm font-medium text-gray-700">สินทรัพย์</label><select id="asset" class="mt-1 block w-full py-2 px-3 border border-gray-300 rounded-md"><option>BNB</option><option>BTC</option><option>DOGE</option><option>ETH</option><option>SOL</option></select></div>
+                        <div><label for="entry-date" class="block text-sm font-medium text-gray-700">วันที่เข้า</label><input type="date" id="entry-date" class="mt-1 block w-full py-2 px-3 border border-gray-300 rounded-md" required></div>
+                        <div><label for="entry-price" class="block text-sm font-medium text-gray-700">ราคาเข้า</label><input type="number" step="any" id="entry-price" placeholder="0.00" class="mt-1 block w-full py-2 px-3 border border-gray-300 rounded-md" required></div>
+                        <div><label for="position-size" class="block text-sm font-medium text-gray-700">ขนาด Position (USDT)</label><input type="number" step="any" id="position-size" placeholder="0.00" class="mt-1 block w-full py-2 px-3 border border-gray-300 rounded-md bg-gray-100" required></div>
+                        <button type="submit" class="w-full bg-indigo-600 text-white py-2 px-4 rounded-md shadow-sm hover:bg-indigo-700">เปิด Position</button>
+                    </form>
+                </div>
+                <div class="bg-white rounded-xl shadow-md overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[12%]">สินทรัพย์</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[12%]">วันที่เข้า</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[12%]">วันที่ปิด</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[15%]">ราคาเข้า</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[15%]">ราคาปิด</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[15%]">ขนาด Position</th>
+                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider w-[15%]">กำไร/ขาดทุน</th>
+                                <th class="relative px-4 py-3 w-[10%]">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="trade-log-body" class="bg-white divide-y divide-gray-200"></tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- Capital Management Page -->
+            <div id="page-capital" class="hidden">
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow-md">
+                        <h2 class="text-2xl font-semibold mb-4">สรุปเงินทุน</h2>
+                        <p class="text-gray-600 mb-6">กำหนดเงินทุนเริ่มต้นสำหรับแต่ละสินทรัพย์ เงินทุนปัจจุบันจะถูกคำนวณจากทุนเริ่มต้น + กำไร/ขาดทุนที่เกิดขึ้นจริง</p>
+                        <div id="capital-management-table" class="space-y-4"></div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-md">
+                        <h2 class="text-2xl font-semibold mb-4">สัดส่วนเงินทุนปัจจุบัน</h2>
+                        <canvas id="capitalAllocationChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Note Page -->
+            <div id="page-note" class="hidden">
+                <div class="bg-white p-6 rounded-xl shadow-md">
+                     <h2 class="text-2xl font-semibold mb-4">Note สำหรับเปิด Position ครั้งต่อไป</h2>
+                     <p class="text-gray-600 mb-6">ระบบจะแสดงขนาด Position ที่ต้องเปิดสำหรับสินทรัพย์ที่ยังไม่มีการถือครอง (Open Position) โดยคำนวณจากเงินทุนปัจจุบันของสินทรัพย์นั้นๆ</p>
+                     <div id="trading-note-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+    
+    <!-- Modals -->
+    <div id="delete-modal" class="modal fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50 opacity-0"><div class="bg-white rounded-lg shadow-xl p-6 w-11/12 max-w-md"><h3 class="text-lg font-bold">ยืนยันการลบ</h3><p class="my-4 text-gray-600">คุณแน่ใจหรือไม่ว่าต้องการลบรายการนี้?</p><div class="flex justify-end gap-4 mt-6"><button class="modal-cancel-btn px-4 py-2 bg-gray-200 rounded-md">ยกเลิก</button><button id="confirm-delete" class="px-4 py-2 bg-red-600 text-white rounded-md">ยืนยัน</button></div></div></div>
+    <div id="close-trade-modal" class="modal fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50 opacity-0"><div class="bg-white rounded-lg shadow-xl p-6 w-11/12 max-w-md"><h3 class="text-lg font-bold">ปิด Position</h3><p id="close-trade-info" class="my-2 text-gray-600"></p><form id="close-trade-form" class="space-y-4 mt-4"><div><label for="close-exit-date" class="block text-sm font-medium">วันที่ปิด</label><input type="date" id="close-exit-date" class="mt-1 w-full border border-gray-300 rounded-md p-2" required></div><div><label for="close-exit-price" class="block text-sm font-medium">ราคาปิด</label><input type="number" step="any" id="close-exit-price" class="mt-1 w-full border border-gray-300 rounded-md p-2" required></div><div class="flex justify-end gap-4 pt-4"><button type="button" class="modal-cancel-btn px-4 py-2 bg-gray-200 rounded-md">ยกเลิก</button><button type="submit" class="px-4 py-2 bg-indigo-600 text-white rounded-md">ยืนยันการปิด</button></div></form></div></div>
+    <div id="equity-curve-modal" class="modal fixed inset-0 bg-gray-600 bg-opacity-50 hidden items-center justify-center z-50 opacity-0">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-11/12 max-w-3xl">
+            <div class="flex justify-between items-center mb-4"><h3 id="equity-curve-title" class="text-2xl font-bold">Equity Curve</h3><button class="modal-cancel-btn text-gray-500 hover:text-gray-800 text-3xl leading-none">&times;</button></div>
+            <div id="equity-curve-stats" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 border-t border-b py-4">
+                <div><h4 class="text-sm font-medium text-gray-500">อัตราการชนะ (Win Rate)</h4><p id="individual-win-rate" class="text-2xl font-bold text-blue-600">0%</p><p id="individual-win-loss-count" class="text-xs text-gray-400">(0 ชนะ / 0 แพ้)</p></div>
+                <div><h4 class="text-sm font-medium text-gray-500">Profit Factor</h4><p id="individual-profit-factor" class="text-2xl font-bold text-purple-600">0.00</p></div>
+            </div>
+            <canvas id="individualEquityCurveChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInWithCustomToken, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, collection, addDoc, updateDoc, deleteDoc, setDoc, getDoc, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            let myEquityChart, myCapitalChart, myIndividualEquityChart;
+            let tradeToModify = null;
+
+            // --- Firebase Setup ---
+            const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+            const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+            
+            const initialCapital = { BNB: 4500, BTC: 4500, DOGE: 4500, ETH: 4500, SOL: 4500 };
+            const initialTrades = [
+                // Closed Trades
+                { asset: 'BNB', entryDate: '2024-05-04', exitDate: '2024-05-19', entryPrice: 587.00, exitPrice: 580.30, positionSize: 4500, pnl: -51.36, status: 'closed' },
+                { asset: 'BNB', entryDate: '2024-05-21', exitDate: '2024-06-19', entryPrice: 599.60, exitPrice: 588.60, positionSize: 4450, pnl: -81.61, status: 'closed' },
+                { asset: 'BNB', entryDate: '2024-07-21', exitDate: '2024-08-04', entryPrice: 593.20, exitPrice: 529.70, positionSize: 4370, pnl: -467.55, status: 'closed' },
+                { asset: 'BNB', entryDate: '2024-08-22', exitDate: '2024-09-01', entryPrice: 570.90, exitPrice: 532.90, positionSize: 3900, pnl: -255.09, status: 'closed' },
+                { asset: 'BNB', entryDate: '2024-09-16', exitDate: '2024-11-04', entryPrice: 553.40, exitPrice: 557.70, positionSize: 3640, pnl: 28.32, status: 'closed' },
+                { asset: 'BNB', entryDate: '2024-11-09', exitDate: '2025-01-22', entryPrice: 597.82, exitPrice: 692.21, positionSize: 3670, pnl: 579.84, status: 'closed' },
+                { asset: 'BNB', entryDate: '2025-02-21', exitDate: '2025-02-22', entryPrice: 656.36, exitPrice: 647.47, positionSize: 4250, pnl: -57.59, status: 'closed' },
+                { asset: 'BNB', entryDate: '2025-02-23', exitDate: '2025-02-25', entryPrice: 668.57, exitPrice: 614.19, positionSize: 4190, pnl: -341.18, status: 'closed' },
+                { asset: 'BNB', entryDate: '2025-03-03', exitDate: '2025-03-22', entryPrice: 635.16, exitPrice: 590.67, positionSize: 3850, pnl: -269.92, status: 'closed' },
+                { asset: 'BNB', entryDate: '2025-04-24', exitDate: '2025-06-18', entryPrice: 605.72, exitPrice: 648.09, positionSize: 3580, pnl: 250.66, status: 'closed' },
+                { asset: 'BTC', entryDate: '2024-05-18', exitDate: '2024-06-17', entryPrice: 67024.00, exitPrice: 66676.86, positionSize: 4500, pnl: -23.31, status: 'closed' },
+                { asset: 'BTC', entryDate: '2024-07-19', exitDate: '2024-08-05', entryPrice: 63987.92, exitPrice: 58161.00, positionSize: 4480, pnl: -407.65, status: 'closed' },
+                { asset: 'BTC', entryDate: '2024-08-25', exitDate: '2024-08-29', entryPrice: 64157.02, exitPrice: 59034.90, positionSize: 4070, pnl: -324.84, status: 'closed' },
+                { asset: 'BTC', entryDate: '2024-09-19', exitDate: '2024-12-30', entryPrice: 61799.98, exitPrice: 93738.19, positionSize: 3740, pnl: 1938.52, status: 'closed' },
+                { asset: 'BTC', entryDate: '2025-01-06', exitDate: '2025-01-10', entryPrice: 98363.61, exitPrice: 92552.49, positionSize: 5680, pnl: -335.71, status: 'closed' },
+                { asset: 'BTC', entryDate: '2025-01-17', exitDate: '2025-02-06', entryPrice: 99987.30, exitPrice: 96612.44, positionSize: 5350, pnl: -180.45, status: 'closed' },
+                { asset: 'BTC', entryDate: '2025-04-20', exitDate: '2025-06-22', entryPrice: 85077.00, exitPrice: 102120.02, positionSize: 5170, pnl: 1034.85, status: 'closed' },
+                { asset: 'BTC', entryDate: '2025-06-26', exitDate: '2025-08-21', entryPrice: 107340.59, exitPrice: 114271.23, positionSize: 6200, pnl: 400.38, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2024-05-21', exitDate: '2024-06-09', entryPrice: 0.16573, exitPrice: 0.14590, positionSize: 4500, pnl: -538.44, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2024-07-22', exitDate: '2024-08-03', entryPrice: 0.14027, exitPrice: 0.11154, positionSize: 3950, pnl: -811.46, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2024-09-21', exitDate: '2024-12-20', entryPrice: 0.10555, exitPrice: 0.31431, positionSize: 3150, pnl: 6230.37, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2025-01-07', exitDate: '2025-01-09', entryPrice: 0.38782, exitPrice: 0.34230, positionSize: 9380, pnl: -1101.02, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2025-01-16', exitDate: '2025-01-27', entryPrice: 0.38537, exitPrice: 0.33604, positionSize: 8280, pnl: -1059.83, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2025-04-25', exitDate: '2025-06-03', entryPrice: 0.18254, exitPrice: 0.19507, positionSize: 7220, pnl: 495.57, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2025-07-11', exitDate: '2025-08-06', entryPrice: 0.19508, exitPrice: 0.19982, positionSize: 7720, pnl: 187.47, status: 'closed' },
+                { asset: 'DOGE', entryDate: '2025-08-09', exitDate: '2025-08-30', entryPrice: 0.23039, exitPrice: 0.21391, positionSize: 7900, pnl: -565.28, status: 'closed' },
+                { asset: 'ETH', entryDate: '2024-05-21', exitDate: '2024-06-19', entryPrice: 3661.79, exitPrice: 3483.42, positionSize: 4500, pnl: -219.20, status: 'closed' },
+                { asset: 'ETH', entryDate: '2024-07-20', exitDate: '2024-07-28', entryPrice: 3503.53, exitPrice: 3249.00, positionSize: 4280, pnl: -310.98, status: 'closed' },
+                { asset: 'ETH', entryDate: '2024-09-24', exitDate: '2024-10-04', entryPrice: 2646.98, exitPrice: 2349.80, positionSize: 3970, pnl: -445.68, status: 'closed' },
+                { asset: 'ETH', entryDate: '2024-10-16', exitDate: '2024-11-04', entryPrice: 2607.41, exitPrice: 2457.73, positionSize: 3520, pnl: -202.29, status: 'closed' },
+                { asset: 'ETH', entryDate: '2024-11-08', exitDate: '2024-12-23', entryPrice: 2895.47, exitPrice: 3281.83, positionSize: 3320, pnl: 443.23, status: 'closed' },
+                { asset: 'ETH', entryDate: '2025-01-07', exitDate: '2025-01-08', entryPrice: 3687.44, exitPrice: 3381.31, positionSize: 3760, pnl: -312.56, status: 'closed' },
+                { asset: 'ETH', entryDate: '2025-04-30', exitDate: '2025-06-22', entryPrice: 1797.81, exitPrice: 2295.72, positionSize: 3450, pnl: 956.19, status: 'closed' },
+                { asset: 'SOL', entryDate: '2024-05-17', exitDate: '2024-06-12', entryPrice: 159.36, exitPrice: 149.31, positionSize: 4500, pnl: -283.77, status: 'closed' },
+                { asset: 'SOL', entryDate: '2024-07-16', exitDate: '2024-08-06', entryPrice: 159.37, exitPrice: 129.79, positionSize: 4220, pnl: -782.48, status: 'closed' },
+                { asset: 'SOL', entryDate: '2024-09-22', exitDate: '2024-10-11', entryPrice: 149.42, exitPrice: 139.04, positionSize: 3430, pnl: -238.55, status: 'closed' },
+                { asset: 'SOL', entryDate: '2024-10-13', exitDate: '2024-12-17', entryPrice: 146.39, exitPrice: 216.19, positionSize: 3190, pnl: 1523.39, status: 'closed' },
+                { asset: 'SOL', entryDate: '2025-01-19', exitDate: '2025-02-05', entryPrice: 261.97, exitPrice: 206.64, positionSize: 4720, pnl: -996.55, status: 'closed' },
+                { asset: 'SOL', entryDate: '2025-04-19', exitDate: '2025-06-04', entryPrice: 134.05, exitPrice: 155.19, positionSize: 3720, pnl: 587.02, status: 'closed' },
+                { asset: 'SOL', entryDate: '2025-07-10', exitDate: '2025-08-06', entryPrice: 157.06, exitPrice: 164.09, positionSize: 4310, pnl: 192.88, status: 'closed' },
+                // Open Trades
+                { asset: 'BNB', entryDate: '2025-07-03', exitDate: null, entryPrice: 659.70, exitPrice: null, positionSize: 3830, pnl: null, status: 'open' },
+                { asset: 'ETH', entryDate: '2025-07-04', exitDate: null, entryPrice: 2591.26, exitPrice: null, positionSize: 4410, pnl: null, status: 'open' },
+                { asset: 'SOL', entryDate: '2025-08-08', exitDate: null, entryPrice: 175.37, exitPrice: null, positionSize: 4500, pnl: null, status: 'open' }
+            ];
+
+            const app = initializeApp(firebaseConfig);
+            const db = getFirestore(app);
+            const auth = getAuth(app);
+            
+            let userId = null;
+            let capitalUnsubscribe = () => {};
+            let tradesUnsubscribe = () => {};
+            let capitalCache = {};
+            let tradesCache = [];
+
+            const elements = {
+                form: {
+                    form: document.getElementById('add-trade-form'),
+                    asset: document.getElementById('asset'),
+                    positionSize: document.getElementById('position-size')
+                },
+                tradeLogBody: document.getElementById('trade-log-body'),
+                tabs: { dashboard: document.getElementById('tab-dashboard'), tradelog: document.getElementById('tab-tradelog'), capital: document.getElementById('tab-capital'), note: document.getElementById('tab-note') },
+                pages: { dashboard: document.getElementById('page-dashboard'), tradelog: document.getElementById('page-tradelog'), capital: document.getElementById('page-capital'), note: document.getElementById('page-note') },
+                modals: {
+                    delete: document.getElementById('delete-modal'),
+                    confirmDeleteBtn: document.getElementById('confirm-delete'),
+                    closeTrade: document.getElementById('close-trade-modal'),
+                    closeTradeForm: document.getElementById('close-trade-form'),
+                    equityCurve: document.getElementById('equity-curve-modal'),
+                },
+                capitalManagementTable: document.getElementById('capital-management-table'),
+                tradingNoteContainer: document.getElementById('trading-note-container')
+            };
+            
+            const formatCurrency = (value) => value != null ? value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) : '0.00';
+            const showModal = (modal) => { modal.classList.remove('hidden'); setTimeout(() => modal.classList.remove('opacity-0'), 10); };
+            const hideModal = (modal) => { modal.classList.add('opacity-0'); setTimeout(() => modal.classList.add('hidden'), 250); };
+
+            const render = () => {
+                updateDashboard(tradesCache, capitalCache);
+                renderTradeLog(tradesCache);
+                renderEquityCurve(tradesCache);
+                renderCapitalManagement(tradesCache, capitalCache);
+                renderTradingNote(tradesCache, capitalCache);
+                updatePositionSizeInput();
+            };
+            
+            // --- UI Update Functions ---
+            const updateDashboard = (trades, capital) => {
+                const closedTrades = trades.filter(t => t.status === 'closed');
+                const openTrades = trades.filter(t => t.status === 'open');
+                const totalInitialCapital = Object.values(capital).reduce((sum, val) => sum + (val || 0), 0);
+                const realizedPnl = closedTrades.reduce((sum, t) => sum + t.pnl, 0);
+                const totalPortfolioValue = totalInitialCapital + realizedPnl;
+
+                document.getElementById('total-portfolio-value').textContent = `${formatCurrency(totalPortfolioValue)}`;
+                document.getElementById('total-portfolio-value').className = `text-4xl lg:text-5xl font-bold mt-2 ${totalPortfolioValue >= totalInitialCapital ? 'text-green-600' : 'text-red-600'}`;
+                document.getElementById('realized-pnl').textContent = `${realizedPnl >= 0 ? '+' : ''}${formatCurrency(realizedPnl)}`;
+                document.getElementById('realized-pnl').className = `text-4xl font-bold mt-2 ${realizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}`;
+                document.getElementById('open-positions-count').textContent = openTrades.length;
+
+                if (closedTrades.length > 0) {
+                    let wins = closedTrades.filter(t => t.pnl > 0);
+                    let losses = closedTrades.filter(t => t.pnl <= 0);
+                    let totalGains = wins.reduce((sum, t) => sum + t.pnl, 0);
+                    let totalLosses = Math.abs(losses.reduce((sum, t) => sum + t.pnl, 0));
+                    document.getElementById('win-rate').textContent = `${((wins.length / closedTrades.length) * 100).toFixed(2)}%`;
+                    document.getElementById('win-loss-count').textContent = `(${wins.length} ชนะ / ${losses.length} แพ้)`;
+                    document.getElementById('profit-factor').textContent = (totalLosses > 0 ? totalGains / totalLosses : 0).toFixed(2);
+                } else { 
+                    document.getElementById('win-rate').textContent = '0.00%';
+                    document.getElementById('win-loss-count').textContent = `(0 ชนะ / 0 แพ้)`;
+                    document.getElementById('profit-factor').textContent = '0.00';
+                 }
+            };
+
+            const renderTradeLog = (trades) => {
+                elements.tradeLogBody.innerHTML = '';
+                const sortedTrades = [...trades].sort((a, b) => (a.status === 'open' ? -1 : 1) - (b.status === 'open' ? -1 : 1) || new Date(b.exitDate) - new Date(a.exitDate));
+                sortedTrades.forEach((trade) => {
+                    const pnlClass = trade.pnl >= 0 ? 'text-green-600' : 'text-red-600';
+                    const row = document.createElement('tr');
+                    row.className = 'hover:bg-gray-50';
+                    row.innerHTML = `
+                        <td class="px-4 py-4"><div class="text-sm font-medium text-gray-900">${trade.asset}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm text-gray-900">${trade.entryDate}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm text-gray-900">${trade.exitDate || '-'}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm text-gray-900">${formatCurrency(trade.entryPrice)}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm text-gray-900">${trade.exitPrice ? formatCurrency(trade.exitPrice) : '-'}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm text-gray-900">${formatCurrency(trade.positionSize)}</div></td>
+                        <td class="px-4 py-4"><div class="text-sm font-semibold ${pnlClass}">${trade.status === 'closed' ? (trade.pnl > 0 ? '+' : '') + formatCurrency(trade.pnl) : '-'}</div></td>
+                        <td class="px-4 py-4 text-center">
+                            ${trade.status === 'open' 
+                                ? `<button data-id="${trade.id}" class="close-btn text-sm bg-green-500 hover:bg-green-600 text-white py-1 px-3 rounded">ปิด</button>` 
+                                : `<button data-id="${trade.id}" class="delete-btn text-gray-400 hover:text-red-600"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mx-auto" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm4 0a1 1 0 012 0v6a1 1 0 11-2 0V8z" clip-rule="evenodd" /></svg></button>`}
+                        </td>`;
+                    elements.tradeLogBody.appendChild(row);
+                });
+            };
+
+            const renderCapitalManagement = (trades, capital) => {
+                elements.capitalManagementTable.innerHTML = '';
+                let totalCurrentCapital = 0;
+
+                const assetData = Object.keys(capital).map((asset) => {
+                    const realizedPnl = trades.filter(t => t.status === 'closed' && t.asset === asset).reduce((sum, t) => sum + t.pnl, 0);
+                    const initial = capital[asset] || 0;
+                    const current = initial + realizedPnl;
+                    totalCurrentCapital += current;
+                    return { asset, initial, realizedPnl, current };
+                });
+                
+                assetData.forEach(d => {
+                    elements.capitalManagementTable.innerHTML += `<div class="grid grid-cols-5 gap-4 items-center border-b pb-4"><div class="font-bold text-lg text-gray-800">${d.asset}</div><div><label class="block text-xs font-medium text-gray-500">ทุนเริ่มต้น</label><input type="number" value="${d.initial}" data-asset="${d.asset}" class="capital-input mt-1 w-full p-2 border rounded"></div><div><label class="block text-xs font-medium text-gray-500">กำไร/ขาดทุนสะสม</label><p class="mt-1 p-2 text-lg font-semibold ${d.realizedPnl >= 0 ? 'text-green-600' : 'text-red-600'}">${d.realizedPnl >= 0 ? '+' : ''}${formatCurrency(d.realizedPnl)}</p></div><div><label class="block text-xs font-medium text-gray-500">เงินทุนปัจจุบัน</label><p class="mt-1 p-2 text-lg font-bold text-indigo-600">${formatCurrency(d.current)}</p></div><div class="text-center"><button data-asset="${d.asset}" class="view-equity-curve-btn text-sm bg-gray-200 hover:bg-gray-300 text-gray-800 py-2 px-3 rounded">ดู Equity Curve</button></div></div>`;
+                });
+
+                const colorPalette = ['#4f46e5', '#10b981', '#ef4444', '#f59e0b', '#3b82f6'];
+                const datasets = assetData.map((d, i) => ({
+                    label: d.asset,
+                    data: [(d.current / (totalCurrentCapital || 1)) * 100],
+                    backgroundColor: colorPalette[i % colorPalette.length],
+                }));
+
+                const ctx = document.getElementById('capitalAllocationChart').getContext('2d');
+                if (myCapitalChart) myCapitalChart.destroy();
+                myCapitalChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: { labels: ['สัดส่วน'], datasets: datasets },
+                    options: {
+                        indexAxis: 'y', responsive: true,
+                        plugins: {
+                            legend: { position: 'top' },
+                            tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.x.toFixed(2)}%` } }
+                        },
+                        scales: {
+                            x: { stacked: true, min: 0, max: 100, ticks: { callback: v => v + "%" } },
+                            y: { stacked: true, display: false }
+                        }
+                    }
+                });
+            };
+            
+            const renderTradingNote = (trades, capital) => {
+                const noteContainer = elements.tradingNoteContainer;
+                noteContainer.innerHTML = '';
+                const openAssets = trades.filter(t => t.status === 'open').map(t => t.asset);
+                const allAssets = Object.keys(capital);
+                const availableAssets = allAssets.filter(asset => !openAssets.includes(asset));
+
+                if (availableAssets.length === 0) {
+                    noteContainer.innerHTML = `<div class="col-span-full text-center text-gray-500 py-8">ไม่มีสินทรัพย์ที่พร้อมเปิด Position ในขณะนี้ (ทุกตัวมีสถานะ Open)</div>`;
+                    return;
+                }
+                
+                availableAssets.forEach(asset => {
+                    const realizedPnl = trades.filter(t => t.status === 'closed' && t.asset === asset).reduce((sum, t) => sum + t.pnl, 0);
+                    const currentCapital = (capital[asset] || 0) + realizedPnl;
+                    noteContainer.innerHTML += `<div class="bg-white p-6 rounded-xl shadow-md text-center border-2 border-dashed"><h3 class="text-2xl font-bold text-gray-800">${asset}</h3><p class="text-gray-500 font-medium mt-2">Position Size ที่ต้องเปิด</p><p class="text-4xl font-bold mt-2 text-indigo-600">${formatCurrency(currentCapital)}</p><p class="text-gray-400 text-sm">USDT</p></div>`;
+                });
+            };
+
+            const renderEquityCurve = (trades, canvasId = 'equityCurveChart') => {
+                const ctx = document.getElementById(canvasId).getContext('2d');
+                if (canvasId === 'equityCurveChart' && myEquityChart) myEquityChart.destroy();
+                if (canvasId === 'individualEquityCurveChart' && myIndividualEquityChart) myIndividualEquityChart.destroy();
+
+                const closedTrades = trades.filter(t => t.status === 'closed').sort((a, b) => new Date(a.exitDate) - new Date(b.exitDate));
+                let cumulativePnl = 0;
+                const chartData = closedTrades.map(trade => ({ x: trade.exitDate, y: cumulativePnl += trade.pnl }));
+                
+                const chart = new Chart(ctx, { type: 'line', data: { labels: chartData.map(d => d.x), datasets: [{ label: 'Cumulative P&L (USDT)', data: chartData.map(d => d.y), borderColor: '#10b981', backgroundColor: 'rgba(16, 185, 129, 0.1)', fill: true }] }, options: { responsive: true } });
+
+                if (canvasId === 'equityCurveChart') myEquityChart = chart;
+                else myIndividualEquityChart = chart;
+            };
+
+            const renderIndividualEquityCurve = (asset) => {
+                document.getElementById('equity-curve-title').textContent = `Equity Curve for ${asset}`;
+                const assetTrades = tradesCache.filter(t => t.asset === asset);
+                
+                const closedTrades = assetTrades.filter(t => t.status === 'closed');
+                const winRateEl = document.getElementById('individual-win-rate');
+                const winLossCountEl = document.getElementById('individual-win-loss-count');
+                const profitFactorEl = document.getElementById('individual-profit-factor');
+
+                if (closedTrades.length > 0) {
+                    const wins = closedTrades.filter(t => t.pnl > 0);
+                    const losses = closedTrades.filter(t => t.pnl <= 0);
+                    const totalGains = wins.reduce((sum, t) => sum + t.pnl, 0);
+                    const totalLosses = Math.abs(losses.reduce((sum, t) => sum + t.pnl, 0));
+                    const winRate = (wins.length / closedTrades.length) * 100;
+                    const profitFactor = totalLosses > 0 ? totalGains / totalLosses : 0;
+
+                    winRateEl.textContent = `${winRate.toFixed(2)}%`;
+                    winLossCountEl.textContent = `(${wins.length} ชนะ / ${losses.length} แพ้)`;
+                    profitFactorEl.textContent = profitFactor.toFixed(2);
+                } else {
+                    winRateEl.textContent = '0.00%';
+                    winLossCountEl.textContent = `(0 ชนะ / 0 แพ้)`;
+                    profitFactorEl.textContent = '0.00';
+                }
+
+                renderEquityCurve(assetTrades, 'individualEquityCurveChart');
+            };
+            
+            const updatePositionSizeInput = () => {
+                const selectedAsset = elements.form.asset.value;
+                const realizedPnl = tradesCache
+                    .filter(t => t.status === 'closed' && t.asset === selectedAsset)
+                    .reduce((sum, t) => sum + t.pnl, 0);
+                const currentCapital = (capitalCache[selectedAsset] || 0) + realizedPnl;
+                elements.form.positionSize.value = currentCapital.toFixed(2);
+            };
+
+            // Event Listeners
+            Object.keys(elements.tabs).forEach(key => elements.tabs[key].addEventListener('click', () => {
+                Object.values(elements.pages).forEach(p => p.classList.add('hidden'));
+                Object.values(elements.tabs).forEach(t => t.classList.remove('tab-active'));
+                elements.pages[key].classList.remove('hidden');
+                elements.tabs[key].classList.add('tab-active');
+            }));
+
+            elements.form.form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const newTrade = {
+                    asset: elements.form.asset.value,
+                    entryDate: document.getElementById('entry-date').value,
+                    entryPrice: parseFloat(document.getElementById('entry-price').value),
+                    positionSize: parseFloat(elements.form.positionSize.value),
+                    exitDate: null, exitPrice: null, pnl: null, status: 'open'
+                };
+                await addDoc(collection(db, `artifacts/${appId}/users/${userId}/trades`), newTrade);
+                elements.form.form.reset();
+                document.getElementById('entry-date').valueAsDate = new Date();
+                updatePositionSizeInput();
+            });
+            
+            elements.form.asset.addEventListener('change', updatePositionSizeInput);
+
+            elements.capitalManagementTable.addEventListener('input', async (e) => {
+                if (e.target.classList.contains('capital-input')) {
+                    const asset = e.target.dataset.asset;
+                    const newValue = parseFloat(e.target.value) || 0;
+                    const capitalDocRef = doc(db, `artifacts/${appId}/users/${userId}/data/capital`);
+                    await setDoc(capitalDocRef, { [asset]: newValue }, { merge: true });
+                }
+            });
+
+            elements.capitalManagementTable.addEventListener('click', (e) => {
+                 const target = e.target.closest('.view-equity-curve-btn');
+                 if (target) {
+                    const asset = target.dataset.asset;
+                    renderIndividualEquityCurve(asset);
+                    showModal(elements.modals.equityCurve);
+                 }
+            });
+            
+            elements.tradeLogBody.addEventListener('click', (e) => {
+                const target = e.target.closest('button');
+                if (!target) return;
+
+                const tradeId = target.dataset.id;
+                tradeToModify = tradesCache.find(t => t.id === tradeId);
+                if (!tradeToModify) return;
+
+                if (target.classList.contains('delete-btn')) {
+                    showModal(elements.modals.delete);
+                } else if (target.classList.contains('close-btn')) {
+                    elements.modals.closeTrade.querySelector('#close-trade-info').textContent = `${tradeToModify.asset} | Entry: ${formatCurrency(tradeToModify.entryPrice)} | Size: ${formatCurrency(tradeToModify.positionSize)}`;
+                    document.getElementById('close-exit-date').valueAsDate = new Date();
+                    showModal(elements.modals.closeTrade);
+                }
+            });
+
+            elements.modals.confirmDeleteBtn.addEventListener('click', async () => {
+                await deleteDoc(doc(db, `artifacts/${appId}/users/${userId}/trades`, tradeToModify.id));
+                hideModal(elements.modals.delete);
+            });
+
+            elements.modals.closeTradeForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const exitDate = document.getElementById('close-exit-date').value;
+                const exitPrice = parseFloat(document.getElementById('close-exit-price').value);
+                const pnl = (exitPrice - tradeToModify.entryPrice) * (tradeToModify.positionSize / tradeToModify.entryPrice);
+                
+                await updateDoc(doc(db, `artifacts/${appId}/users/${userId}/trades`, tradeToModify.id), {
+                    exitDate,
+                    exitPrice,
+                    pnl,
+                    status: 'closed'
+                });
+                hideModal(elements.modals.closeTrade);
+            });
+
+            document.querySelectorAll('.modal-cancel-btn').forEach(btn => btn.addEventListener('click', () => hideModal(btn.closest('.modal'))));
+            
+            // --- Authentication and Data Loading ---
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    
+                    // Detach previous listeners
+                    capitalUnsubscribe();
+                    tradesUnsubscribe();
+                    
+                    // Setup listeners for new user
+                    const capitalDocRef = doc(db, `artifacts/${appId}/users/${userId}/data/capital`);
+                    const tradesCollRef = collection(db, `artifacts/${appId}/users/${userId}/trades`);
+
+                    // Check for first time user
+                    const docSnap = await getDoc(capitalDocRef);
+                    if (!docSnap.exists()) {
+                        const batch = writeBatch(db);
+                        batch.set(capitalDocRef, initialCapital);
+                        initialTrades.forEach(trade => {
+                            const newTradeRef = doc(collection(db, `artifacts/${appId}/users/${userId}/trades`));
+                            batch.set(newTradeRef, trade);
+                        });
+                        await batch.commit();
+                    }
+
+                    capitalUnsubscribe = onSnapshot(capitalDocRef, (doc) => {
+                        capitalCache = doc.data() || {};
+                        render();
+                    });
+
+                    tradesUnsubscribe = onSnapshot(tradesCollRef, (snapshot) => {
+                        tradesCache = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                        render();
+                    });
+                }
+            });
+
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+            document.getElementById('entry-date').valueAsDate = new Date();
+        });
+    </script>
+</body>
+</html>
+
